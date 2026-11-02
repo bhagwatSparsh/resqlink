@@ -1,5 +1,13 @@
 # ResQLink: self-healing disaster SOS platform (100% serverless on AWS)
 
+![AWS](https://img.shields.io/badge/AWS-Serverless-FF9900?logo=amazonaws&logoColor=white)
+![AWS Lambda](https://img.shields.io/badge/AWS-Lambda-FF9900?logo=awslambda&logoColor=white)
+![DynamoDB](https://img.shields.io/badge/Amazon-DynamoDB-4053D6?logo=amazondynamodb&logoColor=white)
+![Cognito](https://img.shields.io/badge/Amazon-Cognito-DD344C?logo=amazonaws&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![AWS SAM](https://img.shields.io/badge/IaC-AWS%20SAM-FF9900?logo=amazonaws&logoColor=white)
+
+
 Citizens send SOS requests during a disaster. Requests are never lost, are
 prioritised automatically, and show up on a responder dashboard with a live map.
 If part of the system fails, it recovers by itself.
@@ -46,6 +54,16 @@ a `/` at the end):
 
 The **Menu** button (top right) also has shortcuts to each section of the How it
 works page, a live system-status line and a one-tap "Call 112" button.
+
+## Screenshots
+
+<table>
+<tr><td align="center" width="50%"><img src="docs/screenshots/01-citizen-sos-form.png" alt="Citizen SOS form"><br><sub><b>Citizen SOS form</b></sub></td><td align="center" width="50%"><img src="docs/screenshots/02-offline-sending.png" alt="Works with no signal"><br><sub><b>Works with no signal</b></sub></td></tr>
+<tr><td align="center" width="50%"><img src="docs/screenshots/03-urgency-score.png" alt="Urgency score, with reasons"><br><sub><b>Urgency score, with reasons</b></sub></td><td align="center" width="50%"><img src="docs/screenshots/04-live-map.png" alt="Live map of requests"><br><sub><b>Live map of requests</b></sub></td></tr>
+<tr><td align="center" width="50%"><img src="docs/screenshots/05-claim-request.png" alt="Claim a request"><br><sub><b>Claim a request</b></sub></td><td align="center" width="50%"><img src="docs/screenshots/06-hotspots.png" alt="Hotspots on the map"><br><sub><b>Hotspots on the map</b></sub></td></tr>
+<tr><td align="center" width="50%"><img src="docs/screenshots/07-escalation-alert.png" alt="Escalation alert"><br><sub><b>Escalation alert</b></sub></td><td align="center" width="50%"><img src="docs/screenshots/08-photo-of-situation.png" alt="Photo of the situation"><br><sub><b>Photo of the situation</b></sub></td></tr>
+<tr><td align="center" width="50%"><img src="docs/screenshots/09-control-room.png" alt="Control room: approve volunteers"><br><sub><b>Control room: approve volunteers</b></sub></td><td width="50%"></td></tr>
+</table>
 
 ## How it works
 
@@ -602,3 +620,11 @@ experiments/failure_test.py  the automatic failure experiment (Step 5b); recorde
 scripts/make_user.py     create, list, disable accounts (Cognito); also the way to reset a password
 tests/                   255 Python tests (mocked AWS and Cognito) + 103 JavaScript tests
 ```
+
+## Team
+
+Built as an AWS Cloud course project by:
+
+- **Sparsh Y. Bhagwat** · [GitHub](https://github.com/bhagwatSparsh)
+- Sidharth Jain
+- Samarth Bhatnagar
