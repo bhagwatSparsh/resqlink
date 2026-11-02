@@ -1,0 +1,595 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  ResQLink - a self-healing, serverless disaster SOS platform.
+  Citizens send SOS requests. Nothing is lost (SQS + dead-letter queue),
+  requests are prioritised and stored (Lambda + DynamoDB), and the system
+  heals itself (CloudWatch alarms + EventBridge + recovery Lambda).
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional. Email address that receives responder and ops alerts.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    MemorySize: 128
+    Architectures:
+      - x86_64
+
+Resources:
+  # ------------------------------------------------------------------
+  # Data
+  # ------------------------------------------------------------------
+  RequestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST # no capacity to pay for when idle
+      AttributeDefinitions:
+        - AttributeName: requestId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: requestId
+          KeyType: HASH
+
+  # People who asked to become responders, waiting for the control room.
+  # Entries delete themselves (TTL): undecided ones after 60 days, decided ones after 14.
+  VolunteersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: volunteerId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: volunteerId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  # The photo that may come with an SOS (one small JPEG each, kept apart from the requests so
+  # the dashboard list stays light). Photos delete themselves after 14 days (TTL). The same
+  # table holds one tiny counter per day, which caps how many photos are stored per day.
+  PhotosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: requestId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: requestId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  # ------------------------------------------------------------------
+  # Queues: nothing is lost, failures end up in the dead-letter queue
+  # ------------------------------------------------------------------
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # 14 days
+
+  SosQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 30 # must be >= the processor timeout (10s)
+      MessageRetentionPeriod: 345600 # 4 days
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 3 # 3 failed attempts, then the message goes to the DLQ
+
+  # ------------------------------------------------------------------
+  # Chaos switch used in the live failure demo ("on" = simulated outage)
+  # ------------------------------------------------------------------
+  ChaosSwitch:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${AWS::StackName}/chaos"
+      Type: String
+      Value: "off"
+      Description: Set to "on" to make the processor fail on purpose (demo only).
+
+  # ------------------------------------------------------------------
+  # Notifications
+  # ------------------------------------------------------------------
+  ResponderTopic:
+    Type: AWS::SNS::Topic
+
+  OpsTopic:
+    Type: AWS::SNS::Topic
+
+  ResponderEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref ResponderTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  OpsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref OpsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # ------------------------------------------------------------------
+  # Log groups (3-day retention keeps storage usage tiny)
+  # ------------------------------------------------------------------
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 3
+
+  ProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 3
+
+  RecoveryLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 3
+
+  EscalationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 3
+
+  WebLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 3
+
+  # ------------------------------------------------------------------
+  # Responder login (Amazon Cognito). Only the control room creates accounts:
+  # nobody can sign themselves up. Free for up to 10,000 users a month.
+  # ------------------------------------------------------------------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-responders"
+      UsernameAttributes:
+        - email
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false # a web page cannot keep a secret
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      TokenValidityUnits:
+        IdToken: hours
+        AccessToken: hours
+        RefreshToken: days
+      IdTokenValidity: 1
+      AccessTokenValidity: 1
+      RefreshTokenValidity: 1
+
+  ResponderGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref UserPool
+      GroupName: Responders
+      Description: Volunteers and field teams. They can see requests and take them.
+
+  ControlRoomGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref UserPool
+      GroupName: ControlRoom
+      Description: District control room (police, disaster management). Can also reassign a request.
+
+  # ------------------------------------------------------------------
+  # HTTP API
+  # ------------------------------------------------------------------
+  ResQApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - content-type
+          - authorization
+        MaxAge: 600
+      Auth:
+        # Routes that name this authorizer need a valid sign-in token. Routes that
+        # do not name it (the SOS form, the status of one request, system health)
+        # stay open, because a person in danger must never meet a login screen.
+        Authorizers:
+          ResponderJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+              audience:
+                - !Ref UserPoolClient
+      DefaultRouteSettings:
+        # Per route. Generous enough for a classroom of people opening the page
+        # at once (one page load is about 6 file requests), low enough that a
+        # flood cannot run up a bill.
+        ThrottlingBurstLimit: 60
+        ThrottlingRateLimit: 20
+      RouteSettings:
+        # The volunteer form is open to everyone and stores personal details, so it gets a
+        # much lower limit than the rest.
+        "POST /volunteers":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 1
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/api/
+      Handler: app.handler
+      Timeout: 10
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RequestsTable
+          QUEUE_URL: !Ref SosQueue
+          DLQ_URL: !Ref DeadLetterQueue
+          VOLUNTEERS_TABLE: !Ref VolunteersTable
+          USER_POOL_ID: !Ref UserPool
+          PHOTOS_TABLE: !Ref PhotosTable
+          MAX_PHOTOS_PER_DAY: "300"   # safety limit: after this many photos in a day, SOS requests still work but photos pause
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RequestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref VolunteersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PhotosTable
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt SosQueue.QueueName
+        - Statement:
+            - Effect: Allow
+              Action: sqs:GetQueueAttributes
+              Resource:
+                - !GetAtt SosQueue.Arn
+                - !GetAtt DeadLetterQueue.Arn
+        # Approving a volunteer makes their responder account. Only these four actions, only on this user pool.
+        - Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminSetUserPassword
+                - cognito-idp:AdminAddUserToGroup
+                - cognito-idp:AdminListGroupsForUser
+              Resource: !GetAtt UserPool.Arn
+      Events:
+        CreateSos:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /sos
+            Method: POST
+        ListRequests:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /requests
+            Method: GET
+            Auth:
+              Authorizer: ResponderJwt
+        GetRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /requests/{requestId}
+            Method: GET
+        ClaimRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /requests/{requestId}/claim
+            Method: POST
+            Auth:
+              Authorizer: ResponderJwt
+        ReleaseRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /requests/{requestId}/release
+            Method: POST
+            Auth:
+              Authorizer: ResponderJwt
+        ResolveRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /requests/{requestId}/resolve
+            Method: POST
+            Auth:
+              Authorizer: ResponderJwt
+        GetPhoto:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /requests/{requestId}/photo
+            Method: GET
+            Auth:
+              Authorizer: ResponderJwt
+        SystemStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /status
+            Method: GET
+        VolunteerApply:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /volunteers
+            Method: POST
+        VolunteerList:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /volunteers
+            Method: GET
+            Auth:
+              Authorizer: ResponderJwt
+        VolunteerApprove:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /volunteers/{volunteerId}/approve
+            Method: POST
+            Auth:
+              Authorizer: ResponderJwt
+        VolunteerDecline:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /volunteers/{volunteerId}/decline
+            Method: POST
+            Auth:
+              Authorizer: ResponderJwt
+
+  # ------------------------------------------------------------------
+  # Web app: the SOS form and responder dashboard, served over HTTPS
+  # from the same address as the API (no extra service to run or pay for)
+  # ------------------------------------------------------------------
+  WebFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/web/
+      Handler: app.handler
+      Timeout: 5
+      LoggingConfig:
+        LogGroup: !Ref WebLogGroup
+      Environment:
+        Variables:
+          COGNITO_CLIENT_ID: !Ref UserPoolClient
+          COGNITO_REGION: !Ref AWS::Region
+      Events:
+        Home:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /
+            Method: GET
+        Assets:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ResQApi
+            Path: /static/{file}
+            Method: GET
+
+  # ------------------------------------------------------------------
+  # Processor: queue -> score priority -> DynamoDB -> alert responders
+  # ------------------------------------------------------------------
+  ProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/processor/
+      Handler: app.handler
+      Timeout: 10
+      LoggingConfig:
+        LogGroup: !Ref ProcessorLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RequestsTable
+          RESPONDER_TOPIC_ARN: !Ref ResponderTopic
+          CHAOS_PARAM: !Ref ChaosSwitch
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RequestsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt ResponderTopic.TopicName
+        - SSMParameterReadPolicy:
+            ParameterName: !Sub "${AWS::StackName}/chaos"
+      Events:
+        SosQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt SosQueue.Arn
+            BatchSize: 5
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  # ------------------------------------------------------------------
+  # Auto-recovery: health check, then redrive the dead-letter queue
+  # ------------------------------------------------------------------
+  RecoveryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/recovery/
+      Handler: app.handler
+      Timeout: 30
+      LoggingConfig:
+        LogGroup: !Ref RecoveryLogGroup
+      Environment:
+        Variables:
+          DLQ_URL: !Ref DeadLetterQueue
+          DLQ_ARN: !GetAtt DeadLetterQueue.Arn
+          QUEUE_ARN: !GetAtt SosQueue.Arn
+          PROCESSOR_FUNCTION: !Ref ProcessorFunction
+          OPS_TOPIC_ARN: !Ref OpsTopic
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ProcessorFunction
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt OpsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sqs:GetQueueAttributes
+                - sqs:ReceiveMessage
+                - sqs:DeleteMessage
+                - sqs:StartMessageMoveTask
+                - sqs:ListMessageMoveTasks
+              Resource: !GetAtt DeadLetterQueue.Arn
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt SosQueue.Arn
+      Events:
+        EveryMinute:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+        OnDlqAlarm:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source:
+                - aws.cloudwatch
+              detail-type:
+                - CloudWatch Alarm State Change
+              detail:
+                alarmName:
+                  - !Ref DlqAlarm
+                state:
+                  value:
+                    - ALARM
+
+  # ------------------------------------------------------------------
+  # Escalation: a CRITICAL request that nobody has taken after N minutes gets
+  # one more email. Change ESCALATE_AFTER_MINUTES below (1 to 1440) and run
+  # `sam deploy` to change the wait.
+  # ------------------------------------------------------------------
+  EscalationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/escalation/
+      Handler: app.handler
+      Timeout: 30
+      LoggingConfig:
+        LogGroup: !Ref EscalationLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RequestsTable
+          RESPONDER_TOPIC_ARN: !Ref ResponderTopic
+          ESCALATE_AFTER_MINUTES: "10"
+      Policies:
+        - Statement:
+            # read the requests, and mark one as "escalated"; nothing else
+            - Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:UpdateItem
+              Resource: !GetAtt RequestsTable.Arn
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt ResponderTopic.TopicName
+      Events:
+        EveryMinute:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+
+  # ------------------------------------------------------------------
+  # Monitoring: CloudWatch alarms notify the ops topic
+  # ------------------------------------------------------------------
+  DlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Messages reached the dead-letter queue, so processing is failing.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsTopic
+      OKActions:
+        - !Ref OpsTopic
+
+  ProcessorErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The processor Lambda is throwing errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ProcessorFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsTopic
+      OKActions:
+        - !Ref OpsTopic
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the ResQLink API
+    Value: !Sub "https://${ResQApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AppUrl:
+    Description: Open this in a browser to use the app (same address as the API)
+    Value: !Sub "https://${ResQApi}.execute-api.${AWS::Region}.amazonaws.com/"
+  UserPoolId:
+    Description: Responder login pool (create accounts with scripts/make_user.py)
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  ChaosParameterName:
+    Description: SSM parameter that switches the simulated outage on and off
+    Value: !Ref ChaosSwitch
+  ProcessorFunctionName:
+    Value: !Ref ProcessorFunction
+  RecoveryFunctionName:
+    Value: !Ref RecoveryFunction
+  QueueUrl:
+    Value: !Ref SosQueue
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue
+  TableName:
+    Value: !Ref RequestsTable

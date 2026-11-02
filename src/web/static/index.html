@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#FFFFFF">
+  <title>ResQLink</title>
+  <meta name="description" content="Ask for help in a disaster. Responders see the most urgent requests first, even when parts of the system fail.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23B3122E'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%231B4FE0' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/leaflet.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <div class="ribbon" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="ResQLink home">
+      <svg class="brand-mark" width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="16" r="4.5" fill="#D6193A"/>
+        <circle cx="16" cy="16" r="10" fill="none" stroke="#1B4FE0" stroke-width="2.75"/>
+        <circle cx="16" cy="16" r="14.5" fill="none" stroke="#1B4FE0" stroke-opacity=".35" stroke-width="1.75"/>
+      </svg>
+      <span>ResQLink</span>
+    </a>
+
+    <div class="tabs" role="tablist" aria-label="Choose a page">
+      <button type="button" role="tab" id="tab-home" aria-controls="view-home" aria-selected="true">Home</button>
+      <button type="button" role="tab" id="tab-help" aria-controls="view-help" aria-selected="false" tabindex="-1">Get help</button>
+      <button type="button" role="tab" id="tab-dash" aria-controls="view-dash" aria-selected="false" tabindex="-1">
+        <span class="wide">Responder dashboard</span><span class="narrow">Dashboard</span>
+      </button>
+    </div>
+
+    <div class="health" id="health" data-tone="unknown" role="status" aria-live="polite">
+      <span class="health-dot" aria-hidden="true"></span>
+      <span id="health-text">Checking system</span>
+    </div>
+
+    <button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="drawer" aria-label="Open menu">
+      <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="menu-label">Menu</span>
+    </button>
+  </header>
+
+  <div class="outbox" id="outbox" role="status" aria-live="polite" hidden>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5"/></svg>
+    <p id="outbox-text"></p>
+    <button type="button" class="mini strong" id="outbox-send">Send now</button>
+  </div>
+
+  <!-- ======================= Menu ======================= -->
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Menu">
+    <div class="ribbon" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="drawer-top">
+      <span class="drawer-title">Menu</span>
+      <button type="button" class="drawer-close" id="menu-close" aria-label="Close menu">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 5l14 14M19 5L5 19"/></svg>
+      </button>
+    </div>
+
+    <nav aria-label="Pages">
+      <ul class="drawer-nav">
+        <li><a href="#home" data-go="home" data-accent="blue"><b>Home</b><span>What ResQLink is, with live numbers</span></a></li>
+        <li><a href="#help" data-go="help" data-accent="red"><b>Get help</b><span>Send an SOS in under a minute</span></a></li>
+        <li><a href="#dashboard" data-go="dash" data-accent="amber"><b>Responder dashboard</b><span>Live map, most urgent first</span></a></li>
+        <li><a href="#volunteer" data-go="volunteer" data-accent="green"><b>Become a volunteer</b><span>Ask the control room to approve you</span></a></li>
+        <li><a href="#how" data-go="how" data-accent="slate"><b>How it works</b><span>The problem, the design and its limits</span></a></li>
+      </ul>
+    </nav>
+
+    <div class="drawer-more">
+      <p class="drawer-h">Jump to</p>
+      <ul>
+        <li><a href="#how-problem" data-go="how-problem">The problem we are solving</a></li>
+        <li><a href="#how-build" data-go="how-build">How a request travels</a></li>
+        <li><a href="#how-limits" data-go="how-limits">What it does not do yet</a></li>
+      </ul>
+    </div>
+
+    <div class="drawer-foot">
+      <div class="drawer-status" id="menu-health" data-tone="unknown">
+        <span class="health-dot" aria-hidden="true"></span>
+        <span id="menu-health-text">Checking system</span>
+      </div>
+      <a class="drawer-call" href="tel:112">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+        In danger? Call 112
+      </a>
+      <p>Student demo project. Please use made-up details only.</p>
+    </div>
+  </aside>
+
+  <main id="main" tabindex="-1">
+    <!-- ======================= Home ======================= -->
+    <section id="view-home" class="home" role="tabpanel" aria-labelledby="tab-home">
+      <div class="hero-wrap">
+        <div class="wrap hero">
+          <div class="hero-copy">
+            <h1>Help requests that never get lost.</h1>
+            <p class="hero-sub">In a disaster, phone lines jam and systems fail. ResQLink takes every SOS, ranks it by urgency and puts it on a live map for responders. If part of it breaks, it repairs itself.</p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#help">Ask for help</a>
+              <a class="btn btn-quiet" href="#dashboard">Open responder dashboard</a>
+            </div>
+            <p class="hero-live"><span class="pulse" aria-hidden="true"></span><span id="hero-live-text">Checking the system</span></p>
+          </div>
+
+          <div class="stage">
+            <div class="journey" id="journey" data-tone="unknown" aria-labelledby="journey-title">
+              <h2 id="journey-title">One request, start to finish</h2>
+              <p class="journey-sub">The numbers below come from the running system.</p>
+              <div class="route">
+              <ol class="stops">
+                <li class="stop">
+                  <span class="stop-dot" aria-hidden="true"></span>
+                  <div class="stop-body">
+                    <strong>A person sends an SOS</strong>
+                    <span>From any phone browser. No app to install.</span>
+                  </div>
+                </li>
+                <li class="stop" id="jn-queue" data-active="false">
+                  <span class="stop-dot" aria-hidden="true"></span>
+                  <div class="stop-body">
+                    <strong>It is saved in a queue first</strong>
+                    <span>A crash later on cannot lose it.</span>
+                    <div class="branch" id="jn-dlq" data-active="false">
+                      <span class="branch-count" id="j-dlq">–</span>
+                      <span class="branch-text"><b>Dead-letter queue</b>If processing fails 3 times, a request waits here and is replayed automatically.</span>
+                    </div>
+                  </div>
+                  <span class="stop-count"><b id="j-queue">–</b> waiting</span>
+                </li>
+                <li class="stop">
+                  <span class="stop-dot" aria-hidden="true"></span>
+                  <div class="stop-body">
+                    <strong>It is ranked by urgency</strong>
+                    <span>A score from 0 to 100, with the reasons shown.</span>
+                  </div>
+                </li>
+                <li class="stop" id="jn-saved">
+                  <span class="stop-dot" aria-hidden="true"></span>
+                  <div class="stop-body">
+                    <strong>Responders see it on the map</strong>
+                    <span>Most urgent first, with call and directions.</span>
+                  </div>
+                  <span class="stop-count"><b id="j-saved">–</b> saved</span>
+                </li>
+              </ol>
+              <span class="packet" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wrap section">
+        <h2 class="sec-title">What makes it different</h2>
+        <div class="bento">
+          <article class="b b-queue">
+            <svg class="b-art" viewBox="0 0 320 136" aria-hidden="true" focusable="false">
+              <g fill="#fff"><circle cx="18" cy="48" r="7"/><circle cx="44" cy="48" r="7" opacity=".65"/><circle cx="70" cy="48" r="7" opacity=".35"/></g>
+              <path d="M92 48h28" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8"/>
+              <rect x="130" y="22" width="112" height="52" rx="14" fill="#fff" fill-opacity=".14" stroke="#fff" stroke-width="2.5"/>
+              <g fill="#fff"><rect x="144" y="36" width="16" height="24" rx="5"/><rect x="166" y="36" width="16" height="24" rx="5"/><rect x="188" y="36" width="16" height="24" rx="5"/><rect x="210" y="36" width="16" height="24" rx="5" fill-opacity=".3"/></g>
+              <path d="M254 48h22" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8"/>
+              <circle cx="298" cy="48" r="17" fill="#fff"/>
+              <path d="M290 48.5l5.5 5.5 10-11" stroke="#1B4FE0" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M222 84v4a22 22 0 0 1-22 22h-28a22 22 0 0 1-22-22v-5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 7"/>
+              <path d="M144 88l6-8 6 8z" fill="#fff"/>
+              <text x="186" y="130" text-anchor="middle">tried again</text>
+            </svg>
+            <h3>No request is lost</h3>
+            <p>Every SOS is saved in a queue before anything else happens. If a step fails, the request waits and is tried again.</p>
+          </article>
+
+          <article class="b b-rank">
+            <div class="b-text">
+              <h3>The most urgent come first</h3>
+              <p>Medical needs, children, elderly people and group size raise the score. Responders see why a request ranks where it does.</p>
+            </div>
+            <div class="scores" role="group" aria-label="Example priority scores">
+              <div class="score-row" data-level="CRITICAL"><span>Critical</span><span class="bar"><span class="fill"></span></span><b>92</b></div>
+              <div class="score-row" data-level="HIGH"><span>High</span><span class="bar"><span class="fill"></span></span><b>71</b></div>
+              <div class="score-row" data-level="MEDIUM"><span>Medium</span><span class="bar"><span class="fill"></span></span><b>48</b></div>
+              <div class="score-row" data-level="LOW"><span>Low</span><span class="bar"><span class="fill"></span></span><b>22</b></div>
+              <p class="scores-note">Example scores</p>
+            </div>
+          </article>
+
+          <article class="b b-heal">
+            <div class="b-text">
+              <h3>It repairs itself</h3>
+              <p>When processing breaks, requests are parked safely. When it works again, they are replayed with nobody pressing a button.</p>
+            </div>
+            <div class="sweep" aria-hidden="true">
+              <svg viewBox="0 0 120 120" focusable="false">
+                <circle cx="60" cy="60" r="46" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="7"/>
+                <circle cx="60" cy="60" r="28" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="2"/>
+                <g class="sweep-arm"><path d="M60 14a46 46 0 0 1 40.5 24" fill="none" stroke="#D9A21B" stroke-width="7" stroke-linecap="round"/></g>
+                <path d="M47 60.5l9 9 17-18.5" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Checks every minute</span>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="dark-band">
+        <div class="wrap section">
+          <h2 class="sec-title">When something breaks</h2>
+          <p class="band-lede">Nothing here needs a person to press a button.</p>
+          <ol class="timeline">
+            <li data-step="fail">
+              <h3>Processing fails</h3>
+              <p>A request is tried up to 3 times.</p>
+              <span class="tag">SQS, Lambda</span>
+            </li>
+            <li data-step="park">
+              <h3>It is parked safely</h3>
+              <p>It moves to the dead-letter queue. Nothing is deleted.</p>
+              <span class="tag">SQS</span>
+            </li>
+            <li data-step="alarm">
+              <h3>An alarm goes off</h3>
+              <p>The operator is emailed within a minute.</p>
+              <span class="tag">CloudWatch, SNS</span>
+            </li>
+            <li data-step="check">
+              <h3>The system checks itself</h3>
+              <p>Every minute it asks whether processing works again.</p>
+              <span class="tag">EventBridge, Lambda</span>
+            </li>
+            <li data-step="replay">
+              <h3>Requests are replayed</h3>
+              <p>Parked requests flow back through, in order of arrival.</p>
+              <span class="tag">SQS, Lambda</span>
+            </li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <div class="cta">
+          <div>
+            <h2>Send a test SOS and watch it arrive.</h2>
+            <p>Use made-up details. It appears on the responder dashboard within seconds.</p>
+          </div>
+          <div class="cta-actions">
+            <a class="btn btn-light" href="#help">Ask for help</a>
+            <a class="btn btn-ghost" href="#how">How it works</a>
+          </div>
+        </div>
+      </div>
+
+      <footer class="foot">
+        <div class="wrap foot-in">
+          <p>Built entirely on AWS serverless services, so there are no servers to look after and nothing to pay when nobody is using it.</p>
+          <p>Student demo project. Please use made-up details only.</p>
+        </div>
+      </footer>
+    </section>
+
+    <!-- ======================= Get help ======================= -->
+    <section id="view-help" class="help" role="tabpanel" aria-labelledby="tab-help" hidden>
+      <div class="help-grid">
+        <div class="help-main">
+          <div id="help-intro">
+            <h1>Ask for help</h1>
+            <p class="lede">Tell us what you need and where you are. Responders see your request on a live map, most urgent first.</p>
+            <p class="emergency">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+              <span>In immediate danger? Call <a href="tel:112">112</a> first.</span>
+            </p>
+          </div>
+
+          <form id="sos-form" novalidate>
+            <div class="composer" id="composer">
+              <textarea id="description" class="composer-input" rows="1" maxlength="500" aria-label="Your emergency message. Type it, or tap the microphone and speak." placeholder="Put your emergency message (Max 2 sentences)"></textarea>
+              <button type="button" class="composer-mic" id="voice-btn" aria-label="Speak your message">
+                <svg class="mic-icon" viewBox="0 0 52 68" fill="none" stroke="currentColor" stroke-width="5.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="12.75" y="3.03" width="25.5" height="38.15" rx="12.75"/><path d="M2.75 37.83A22.75 17.18 0 0 0 48.25 37.83"/><path d="M25.5 55.01V64.78"/></svg>
+                <svg class="stop-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect width="16" height="16" rx="4" fill="currentColor"/></svg>
+              </button>
+            </div>
+            <div class="voice-meta">
+              <p class="count" id="desc-count-wrap" hidden><span id="desc-count">0</span> of 500</p>
+              <p class="voice-note" id="voice-note" role="status">Type, or tap the microphone and speak.</p>
+              <label class="voice-lang">Voice language
+                <select id="voice-lang">
+                  <option value="en-IN">English</option>
+                  <option value="hi-IN">हिन्दी</option>
+                  <option value="ta-IN">தமிழ்</option>
+                </select>
+              </label>
+              <p class="voice-note">Your browser's online speech service turns your voice into text. ResQLink does not record or keep your voice.</p>
+            </div>
+
+            <section class="panel">
+              <fieldset id="f-need">
+                <legend><span class="num" aria-hidden="true">1</span>What do you need?</legend>
+                <div class="chips">
+                  <label class="chip" data-need="medical"><input type="radio" name="need" value="medical"><span>
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg>Medical help</span></label>
+                  <label class="chip" data-need="rescue"><input type="radio" name="need" value="rescue"><span>
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg>Rescue</span></label>
+                  <label class="chip" data-need="water"><input type="radio" name="need" value="water"><span>
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5z"/></svg>Drinking water</span></label>
+                  <label class="chip" data-need="food"><input type="radio" name="need" value="food"><span>
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h16a8 8 0 0 1-16 0z"/><path d="M9 8.5c0-1.6 1-1.6 1-3.2M14 8.5c0-1.6 1-1.6 1-3.2"/></svg>Food</span></label>
+                  <label class="chip" data-need="shelter"><input type="radio" name="need" value="shelter"><span>
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5v-5h4v5"/></svg>Shelter</span></label>
+                  <label class="chip" data-need="other"><input type="radio" name="need" value="other"><span>
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></svg>Something else</span></label>
+                </div>
+                <p class="error" id="e-need" hidden></p>
+              </fieldset>
+            </section>
+
+            <section class="panel">
+              <h2 class="panel-title"><span class="num" aria-hidden="true">2</span>Who needs help?</h2>
+
+              <div class="field">
+                <label for="people">How many people?</label>
+                <input id="people" class="short" type="number" min="1" max="1000" step="1" value="1" inputmode="numeric">
+                <p class="error" id="e-people" hidden></p>
+              </div>
+
+              <label class="check">
+                <input type="checkbox" id="vulnerable">
+                <span>Children, elderly or disabled people are with me</span>
+              </label>
+
+              <div class="field">
+                <label for="contact">Phone number <span class="hint">Optional. Lets responders call you.</span></label>
+                <input id="contact" type="tel" inputmode="tel" autocomplete="tel" maxlength="60">
+              </div>
+
+              <div class="field photo-field">
+                <label for="photo">Photo <span class="hint">Optional. Helps responders find you.</span></label>
+                <input id="photo" type="file" accept="image/*">
+                <p class="photo-note" id="photo-busy" role="status" hidden>Getting the photo ready</p>
+                <div class="photo-preview" id="photo-preview" hidden>
+                  <img id="photo-img" alt="The photo you chose" width="96" height="96">
+                  <div class="photo-meta">
+                    <strong>Photo ready to send</strong>
+                    <span id="photo-size"></span>
+                    <button type="button" class="linkish" id="photo-remove">Remove photo</button>
+                  </div>
+                </div>
+                <p class="error" id="e-photo" role="alert" hidden></p>
+                <p class="photo-note">The photo is made smaller on your phone, and the location tags inside it are removed. Only signed-in responders can see it.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <fieldset id="f-loc">
+                <legend><span class="num" aria-hidden="true">3</span>Where are you?</legend>
+                <button type="button" class="btn btn-outline" id="locate">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg>
+                  <span id="locate-text">Use my location</span>
+                </button>
+                <p class="note" id="loc-note">Or tap the map to drop a pin where help is needed.</p>
+                <div id="pick-map" class="pick-map" role="application" aria-label="Map. Tap to place a pin."></div>
+                <div class="coords">
+                  <label>Latitude <input id="lat" type="text" inputmode="decimal" autocomplete="off"></label>
+                  <label>Longitude <input id="lon" type="text" inputmode="decimal" autocomplete="off"></label>
+                </div>
+                <p class="error" id="e-loc" hidden></p>
+              </fieldset>
+            </section>
+
+            <button type="submit" class="btn btn-primary btn-block" id="send">Send SOS</button>
+            <p class="error" id="form-error" role="alert" hidden></p>
+          </form>
+
+          <section id="tracker" class="tracker" aria-live="polite" hidden>
+            <span class="tracker-badge" aria-hidden="true">
+              <svg class="ico-sent" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg>
+              <svg class="ico-saved" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5"/></svg>
+            </span>
+            <h2 id="tracker-title" tabindex="-1">Your request was sent</h2>
+            <ol class="steps">
+              <li data-step="sent" data-state="done">Request sent</li>
+              <li data-step="queued" data-state="done">Safely queued</li>
+              <li data-step="seen" data-state="active">Visible to responders</li>
+              <li data-step="taken" data-state="todo">A responder takes it</li>
+            </ol>
+            <p id="tracker-detail"></p>
+            <p class="tracker-photo" id="tracker-photo" role="status" hidden></p>
+            <button type="button" class="btn btn-primary tracker-send" id="tracker-send" hidden>Send now</button>
+            <p class="tracker-call" id="tracker-call" hidden>Phone calls sometimes work when mobile data does not. If someone is in danger, call <a href="tel:112">112</a> now.</p>
+            <details id="tracker-why" hidden>
+              <summary>Why this priority</summary>
+              <ul id="tracker-reasons"></ul>
+            </details>
+            <p class="request-id">Request ID <span id="tracker-id"></span></p>
+            <button type="button" class="btn btn-outline" id="new-request">Send another request</button>
+          </section>
+        </div>
+
+        <aside class="help-side" aria-label="What happens next">
+          <h2>What happens next</h2>
+          <ol>
+            <li><strong>Your request is saved</strong><span>It waits in a queue, so it cannot be lost.</span></li>
+            <li><strong>It gets a priority score</strong><span>From 0 to 100. Medical needs and vulnerable people rank higher.</span></li>
+            <li><strong>Responders see it</strong><span>On a live map, with your phone number if you gave one.</span></li>
+            <li><strong>A responder takes it</strong><span>You will see it here as soon as one does.</span></li>
+          </ol>
+          <p class="side-note">This is a demo. Please use made-up details only.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ======================= Responder dashboard ======================= -->
+    <section id="view-dash" class="dash" role="tabpanel" aria-labelledby="tab-dash" hidden>
+      <div class="banner" id="banner" data-tone="warn" role="status" hidden>
+        <strong id="banner-title"></strong>
+        <span id="banner-text"></span>
+      </div>
+
+      <div class="pipeline" aria-label="Where requests are right now">
+        <div class="flow">
+          <div class="node" id="node-queue">
+            <span class="node-count" id="n-queue">–</span>
+            <span class="node-label">Waiting in queue</span>
+          </div>
+          <svg class="arrow" width="30" height="14" viewBox="0 0 30 14" aria-hidden="true" focusable="false"><path d="M1 7h25M21 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="node" id="node-flight">
+            <span class="node-count" id="n-flight">–</span>
+            <span class="node-label">Being processed</span>
+          </div>
+          <svg class="arrow" width="30" height="14" viewBox="0 0 30 14" aria-hidden="true" focusable="false"><path d="M1 7h25M21 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="node" id="node-saved">
+            <span class="node-count" id="n-saved">–</span>
+            <span class="node-label">Saved</span>
+          </div>
+        </div>
+        <div class="node dlq" id="node-dlq">
+          <span class="node-count" id="n-dlq">–</span>
+          <span class="node-label">Dead-letter queue</span>
+          <span class="node-note">After 3 failed tries</span>
+        </div>
+      </div>
+
+      <section class="signin" id="signin" aria-labelledby="signin-title" hidden>
+        <h2 id="signin-title">Responder sign in</h2>
+        <p class="signin-lead">For volunteers, field teams and control rooms. The control room creates your account.</p>
+        <form id="signin-form" autocomplete="on" novalidate>
+          <div class="field">
+            <label for="signin-email">Email</label>
+            <input id="signin-email" type="email" autocomplete="username" inputmode="email" required>
+          </div>
+          <div class="field">
+            <label for="signin-password">Password</label>
+            <input id="signin-password" type="password" autocomplete="current-password" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="signin-button">Sign in</button>
+          <p class="error" id="signin-error" role="alert" hidden></p>
+        </form>
+        <p class="signin-note" id="signin-unset" hidden>Sign-in is not set up on this server yet.</p>
+        <p class="signin-note">Want to help in a disaster? <a href="#volunteer" data-go="volunteer">Become a volunteer</a>.</p>
+        <p class="signin-note">Need help yourself? You do not need an account. Use <a href="#help" data-go="help">Get help</a>.</p>
+      </section>
+
+      <section class="signin" id="newpass" aria-labelledby="newpass-title" hidden>
+        <h2 id="newpass-title" tabindex="-1">Choose your password</h2>
+        <p class="signin-lead">You signed in with a temporary password. Choose your own now. Use at least 10 characters, with a capital letter, a small letter and a number.</p>
+        <p class="signin-account">Account: <strong id="newpass-email"></strong></p>
+        <form id="newpass-form" autocomplete="off" novalidate>
+          <div class="field">
+            <label for="newpass-1">New password</label>
+            <input id="newpass-1" type="password" autocomplete="new-password" required>
+          </div>
+          <div class="field">
+            <label for="newpass-2">Type it again</label>
+            <input id="newpass-2" type="password" autocomplete="new-password" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="newpass-button">Save and sign in</button>
+          <p class="error" id="newpass-error" role="alert" hidden></p>
+        </form>
+        <p class="signin-note"><button type="button" class="linkish" id="newpass-cancel">Back to sign in</button></p>
+      </section>
+
+      <div class="dash-body" id="dash-body">
+        <aside class="list-pane" aria-label="Requests">
+          <div class="list-head">
+            <h2>Requests</h2>
+            <div class="seg" role="group" aria-label="Which requests to show">
+              <button type="button" data-filter="open" aria-pressed="true">Open</button>
+              <button type="button" data-filter="all" aria-pressed="false">All</button>
+            </div>
+          </div>
+          <p class="account" id="account" hidden>
+            <span>Signed in as <strong id="account-name"></strong> <span class="role-tag" id="account-role"></span></span>
+            <button type="button" class="linkish" id="signout">Sign out</button>
+          </p>
+          <details class="volunteers" id="volunteers" hidden>
+            <summary><span>Volunteer requests</span> <span class="vol-count" id="vol-count">0</span></summary>
+            <div class="invite" id="invite" role="alert" hidden>
+              <p class="invite-title" id="invite-title"></p>
+              <p class="invite-lead">Give this temporary password to <strong id="invite-name"></strong> by phone. They choose their own password the first time they sign in.</p>
+              <p class="invite-secret"><output id="invite-password" aria-label="Temporary password"></output></p>
+              <div class="invite-actions">
+                <button type="button" class="mini strong" id="invite-copy">Copy password</button>
+                <button type="button" class="mini" id="invite-done">Done, I have passed it on</button>
+              </div>
+              <p class="invite-note">Their sign-in name is <span id="invite-email"></span>. This is the only time the password is shown, and it is not saved anywhere.</p>
+            </div>
+            <p class="vol-empty" id="vol-empty">No volunteers are waiting.</p>
+            <ul class="vol-list" id="vol-list"></ul>
+          </details>
+          <p class="summary" id="summary">Loading</p>
+          <ul class="requests" id="request-list"></ul>
+          <p class="empty" id="empty" hidden>No open requests. New SOS requests appear here within seconds.</p>
+        </aside>
+
+        <div class="map-pane">
+          <div id="dash-map" role="application" aria-label="Map of requests. The list shows the same requests."></div>
+          <div class="map-tools"><button type="button" class="mini" id="fit">Show all requests</button></div>
+          <div class="legend" aria-label="Map key">
+            <span class="lg" data-level="CRITICAL"><i></i>Critical</span>
+            <span class="lg" data-level="HIGH"><i></i>High</span>
+            <span class="lg" data-level="MEDIUM"><i></i>Medium</span>
+            <span class="lg" data-level="LOW"><i></i>Low</span>
+            <span class="lg" data-level="HOTSPOT" id="lg-hotspot" hidden><i></i>Hotspot: 3+ waiting nearby</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= Become a volunteer ======================= -->
+    <section id="view-volunteer" class="help volunteer" role="region" aria-labelledby="volunteer-title" hidden>
+      <div class="help-grid">
+        <div class="help-main">
+          <div id="volunteer-intro">
+            <h1 id="volunteer-title" tabindex="-1">Become a volunteer</h1>
+            <p class="lede">Responders are people the control room has checked before a disaster. Tell us who you are and where you can help. The control room may phone you before approving.</p>
+          </div>
+
+          <form id="volunteer-form" novalidate>
+            <section class="panel">
+              <h2 class="panel-title"><span class="num" aria-hidden="true">1</span>About you</h2>
+              <div class="field">
+                <label for="vol-name">Your name</label>
+                <input id="vol-name" type="text" autocomplete="name" maxlength="40" required>
+                <p class="error" id="ev-name" hidden></p>
+              </div>
+              <div class="field">
+                <label for="vol-email">Email <span class="hint">This becomes your sign-in name.</span></label>
+                <input id="vol-email" type="email" autocomplete="email" inputmode="email" maxlength="120" required>
+                <p class="error" id="ev-email" hidden></p>
+              </div>
+              <div class="field">
+                <label for="vol-phone">Phone number <span class="hint">The control room may call to check.</span></label>
+                <input id="vol-phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" required>
+                <p class="error" id="ev-phone" hidden></p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <h2 class="panel-title"><span class="num" aria-hidden="true">2</span>Where can you help?</h2>
+              <div class="field">
+                <label for="vol-area">Area</label>
+                <input id="vol-area" type="text" maxlength="80" placeholder="For example: Peelamedu, Coimbatore" required>
+                <p class="error" id="ev-area" hidden></p>
+              </div>
+              <div class="field">
+                <label for="vol-note">Skills or equipment <span class="hint">Optional</span></label>
+                <textarea id="vol-note" rows="3" maxlength="200" placeholder="For example: I have a boat, a first-aid certificate and a car"></textarea>
+                <p class="count"><span id="vol-note-count">0</span> of 200</p>
+                <p class="error" id="ev-note" hidden></p>
+              </div>
+              <div class="hp" aria-hidden="true">
+                <label>Website <input id="vol-website" type="text" tabindex="-1" autocomplete="off"></label>
+              </div>
+              <label class="check">
+                <input type="checkbox" id="vol-consent">
+                <span>The control room may see these details and contact me. Nobody else can see them.</span>
+              </label>
+              <p class="error" id="ev-consent" hidden></p>
+            </section>
+
+            <button type="submit" class="btn btn-primary btn-block" id="volunteer-send">Send my request</button>
+            <p class="error" id="volunteer-error" role="alert" hidden></p>
+          </form>
+
+          <section class="panel vol-done" id="volunteer-done" aria-live="polite" hidden>
+            <h2 id="volunteer-done-title" tabindex="-1">Thank you</h2>
+            <p id="volunteer-done-text"></p>
+            <p class="signin-note">Already approved? <a href="#dashboard" data-go="dash">Sign in to the dashboard</a>.</p>
+          </section>
+        </div>
+
+        <aside class="help-side" aria-label="What happens next">
+          <h2>What happens next</h2>
+          <ol>
+            <li><strong>The control room reads your request</strong><span>Only the control room can see it.</span></li>
+            <li><strong>They may phone you</strong><span>To check who you are, before any disaster.</span></li>
+            <li><strong>If approved, you get a temporary password</strong><span>The control room tells you by phone.</span></li>
+            <li><strong>You sign in and choose your own</strong><span>Then you can see requests and take them.</span></li>
+          </ol>
+          <p class="side-note">This is a demo. Please use made-up details only.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ======================= How it works ======================= -->
+    <section id="view-how" class="how" role="region" aria-labelledby="how-title" hidden>
+      <div class="how-hero">
+        <div class="wrap">
+          <h1 id="how-title">How ResQLink works</h1>
+          <p class="lede">A disaster help system has one job it cannot fail at: never losing a request. This page shows the problem, how a request travels, and what is still missing.</p>
+          <ul class="jumps" aria-label="On this page">
+            <li><a href="#how-problem" data-go="how-problem">The problem</a></li>
+            <li><a href="#how-build" data-go="how-build">How a request travels</a></li>
+            <li><a href="#how-limits" data-go="how-limits">What it does not do yet</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="wrap how-body">
+        <section class="how-sec" id="how-problem" aria-labelledby="h-problem">
+          <h2 class="sec-title" id="h-problem">The problem we are solving</h2>
+          <div class="problem">
+            <div>
+              <p class="big-p">In a big disaster, the system that collects help requests is under the worst conditions. Traffic spikes, parts fail, and responders get a pile of requests with no clear order.</p>
+              <p>ResQLink is built around three promises. A request that was accepted is never lost. The most urgent requests are shown first, with the reasons. And when something breaks, the system repairs itself without waiting for a person.</p>
+            </div>
+            <figure class="case">
+              <figcaption>What happened in Kerala, 2018</figcaption>
+              <ul>
+                <li>Urgent requests were scattered “amidst a sea of requests”, and volunteers had no reliable way to rank them.</li>
+                <li>When traffic surged after a public announcement, the main rescue platform’s data endpoint went down.</li>
+              </ul>
+              <p class="cite">Source: Arnav Bansal, freeCodeCamp, “How I used crowdsourcing to help Kerala floods rescue operations”.</p>
+            </figure>
+          </div>
+        </section>
+
+        <section class="how-sec" id="how-build" aria-labelledby="h-build">
+          <h2 class="sec-title" id="h-build">How a request travels</h2>
+          <p class="sec-lede">Three jobs, each done by a small AWS service. The numbers are live.</p>
+
+          <div class="lanes">
+            <div class="lane" data-lane="intake">
+              <h3>Taking it in</h3>
+              <ol class="chain">
+                <li class="svc"><b>Phone browser</b><span class="svc-by">Any device</span><p>No app to install. Works on a slow connection.</p></li>
+                <li class="svc"><b>HTTP API</b><span class="svc-by">Amazon API Gateway</span><p>The front door. Limits how fast anyone can call it.</p></li>
+                <li class="svc"><b>API function</b><span class="svc-by">AWS Lambda</span><p>Checks the request, puts it in the queue and replies at once.</p></li>
+              </ol>
+            </div>
+
+            <div class="lane" data-lane="store">
+              <h3>Saving it safely</h3>
+              <ol class="chain">
+                <li class="svc"><b>Queue</b><span class="svc-by">Amazon SQS</span><p>Holds every request until it is processed.</p><span class="live"><b id="h-queue">–</b> waiting now</span></li>
+                <li class="svc"><b>Processor</b><span class="svc-by">AWS Lambda</span><p>Scores urgency and saves the result. Tries each request up to 3 times.</p></li>
+                <li class="svc"><b>Database</b><span class="svc-by">Amazon DynamoDB</span><p>Stores every request, with its score and reasons.</p><span class="live"><b id="h-saved">–</b> saved</span></li>
+              </ol>
+              <div class="side-branch">
+                <span class="live"><b id="h-dlq">–</b> parked</span>
+                <p><b>Dead-letter queue</b> <span class="svc-by">Amazon SQS</span><br>A request that fails 3 times waits here. Nothing is deleted.</p>
+              </div>
+            </div>
+
+            <div class="lane" data-lane="repair">
+              <h3>Repairing itself</h3>
+              <ol class="chain">
+                <li class="svc"><b>Timer</b><span class="svc-by">Amazon EventBridge</span><p>Wakes the recovery function every minute.</p></li>
+                <li class="svc"><b>Recovery function</b><span class="svc-by">AWS Lambda</span><p>Tests the processor with a harmless health check first.</p></li>
+                <li class="svc"><b>Replay</b><span class="svc-by">Amazon SQS</span><p>If the processor is healthy, parked requests move back to the queue.</p></li>
+              </ol>
+              <div class="side-branch">
+                <span class="live live-icon" aria-hidden="true">!</span>
+                <p><b>Alarm</b> <span class="svc-by">Amazon CloudWatch and SNS</span><br>Emails the operator as soon as anything is parked.</p>
+              </div>
+              <div class="side-branch">
+                <span class="live live-icon" aria-hidden="true">!</span>
+                <p><b>Escalation</b> <span class="svc-by">Amazon EventBridge, Lambda and SNS</span><br>Emails responders again if a critical request is still untaken after 10 minutes.</p>
+              </div>
+            </div>
+          </div>
+
+          <h3 class="sub-title">Why it is built this way</h3>
+          <dl class="choices">
+            <div><dt>Queue first, then work</dt><dd>The API only saves and acknowledges. Slow or broken processing can never lose a request that someone already sent.</dd></div>
+            <div><dt>Retry, then park</dt><dd>A failing request is tried 3 times, then moved aside, so one bad request cannot block the rest.</dd></div>
+            <div><dt>Check, then replay</dt><dd>Recovery tests the processor before replaying, so a half-fixed system is not flooded again.</dd></div>
+            <div><dt>Rules, with reasons</dt><dd>The priority score comes from a short list of rules. It needs no training data and a responder can see why a request ranks high.</dd></div>
+            <div><dt>Serverless, pay per use</dt><dd>Nothing runs while nobody is using it, and it scales when everyone is. A 2018 IEEE HPCC paper (Asghar et al.) found serverless suits disaster systems for this reason.</dd></div>
+          </dl>
+        </section>
+
+        <section class="how-sec" id="how-limits" aria-labelledby="h-limits">
+          <h2 class="sec-title" id="h-limits">What it does not do yet</h2>
+          <ul class="limits">
+            <li><b>Basic login.</b> Responders sign in with an email and password. Anyone can ask to become a volunteer, but only the control room can approve them, and it passes on the first password by phone. There is no two-step check and no "forgot password" yet, and the SOS form itself stays open to everyone.</li>
+            <li><b>Escalation is one email.</b> If a critical request sits untaken for 10 minutes, the responder alert address gets one more email. It is not a call or a text, it is sent once and not repeated, and it only helps if someone is reading that inbox.</li>
+            <li><b>One small photo.</b> A request can carry one photo. It is made smaller on the phone, its location tags are removed, only signed-in responders can open it, and it is deleted after 14 days. Nobody checks what the picture shows, and if too many photos arrive in one day they are paused while requests keep working.</li>
+            <li><b>Hotspots are a hint.</b> A ring on the map means three or more requests nobody has taken are close together. It trusts each phone's own location, counts one person who sends several requests as several, and does not change any priority score.</li>
+            <li><b>Hand-tuned scores.</b> The priority weights are a starting point and have not been checked with real responders.</li>
+            <li><b>Free public map servers.</b> If they are down the map is blank, but requests still work.</li>
+            <li><b>Slow first request.</b> After a quiet period the first request can take longer to answer, a known trade-off of serverless.</li>
+            <li><b>Not a replacement for 112.</b> If you are in danger, call first.</li>
+          </ul>
+
+          <div class="built-with">
+            <h3>Built with</h3>
+            <ul>
+              <li>API Gateway</li><li>Lambda</li><li>SQS</li><li>DynamoDB</li><li>EventBridge</li><li>CloudWatch</li><li>SNS</li><li>Python</li><li>Leaflet and OpenStreetMap</li>
+            </ul>
+          </div>
+        </section>
+      </div>
+
+      <footer class="foot">
+        <div class="wrap foot-in">
+          <p>Built entirely on AWS serverless services, so there are no servers to look after and nothing to pay when nobody is using it.</p>
+          <p>Student demo project. Please use made-up details only.</p>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/config.js"></script>
+  <script src="/static/leaflet.js"></script>
+  <script src="/static/logic.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

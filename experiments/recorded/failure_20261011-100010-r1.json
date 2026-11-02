@@ -1,0 +1,54 @@
+{
+  "run_id": "20261011-100010-r1",
+  "started_utc": "2026-10-11T10:00:10+00:00",
+  "config": {
+    "api": "https://p14zprfno7.execute-api.ap-south-1.amazonaws.com",
+    "n_baseline": 10,
+    "n_outage": 30,
+    "interval_s": 1.0,
+    "chaos_settle_s": 15.0
+  },
+  "counts": {
+    "attempted": 40,
+    "accepted_by_api": 40,
+    "rejected_by_api": 0,
+    "accepted_during_outage": 30,
+    "saved_at_end": 40,
+    "not_saved_at_end": 0,
+    "still_in_queues_at_end": 0,
+    "lost": 0,
+    "lost_ids": [],
+    "saved_while_outage_on": 0,
+    "fields_changed": 0,
+    "critical_sent": 3,
+    "critical_saved_as_critical": 3,
+    "sample_errors": 0
+  },
+  "peaks": {
+    "dead_letter_queue": 30,
+    "dead_letter_at_fix": 30,
+    "queue_depth": 30
+  },
+  "seconds": {
+    "outage_start_to_first_dlq": 116.7,
+    "outage_start_to_degraded": 116.7,
+    "outage_start_to_all_in_dlq": 191.1,
+    "outage_length": 192.4,
+    "fix_to_first_progress": 0.5,
+    "fix_to_dlq_empty": 32.6,
+    "fix_to_all_saved": 32.6
+  },
+  "processing_delay_s": {
+    "baseline_median": 0.0,
+    "baseline_max": 1.0,
+    "outage_median": 137.0,
+    "outage_max": 195.0
+  },
+  "api_post_ms": {
+    "baseline_median": 238.0,
+    "outage_median": 239.0,
+    "outage_p95": 368.0
+  },
+  "recovered_within_limit": true,
+  "verdict": "PASS: nothing lost, nothing changed, recovered by itself"
+}

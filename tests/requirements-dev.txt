@@ -1,0 +1,3 @@
+boto3
+moto[sqs,dynamodb,sns,ssm,cognitoidp]
+cfn-lint
