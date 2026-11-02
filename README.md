@@ -621,10 +621,6 @@ scripts/make_user.py     create, list, disable accounts (Cognito); also the way 
 tests/                   255 Python tests (mocked AWS and Cognito) + 103 JavaScript tests
 ```
 
-## Team
+## Author
 
-Built as an AWS Cloud course project by:
-
-- **Sparsh Y. Bhagwat** · [GitHub](https://github.com/bhagwatSparsh)
-- Sidharth Jain
-- Samarth Bhatnagar
+**Sparsh Y. Bhagwat** · [GitHub](https://github.com/bhagwatSparsh)
